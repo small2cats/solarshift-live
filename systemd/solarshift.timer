@@ -1,0 +1,11 @@
+[Unit]
+Description=Run SolarShift Wallpaper and Theme Sync periodically
+After=plasma-workspace.target
+
+[Timer]
+OnStartupSec=15s
+OnUnitActiveSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

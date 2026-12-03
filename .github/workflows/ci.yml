@@ -1,0 +1,17 @@
+name: Syntax & Manifest CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Python daemon & metadata JSON
+        run: |
+          python3 -m py_compile bin/seasonal-dynamic-wallpaper
+          python3 -c "import json; json.load(open('plasmoid/metadata.json'))"

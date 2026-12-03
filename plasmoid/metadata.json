@@ -1,0 +1,20 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "363835673+small2cats@users.noreply.github.com",
+                "Name": "Umer Farooq Baig"
+            }
+        ],
+        "Category": "",
+        "Description": "Living dynamic wallpaper with flowing water GLSL shader, flying birds, and live weather clouds",
+        "Icon": "preferences-desktop-wallpaper",
+        "Id": "solarshift-live",
+        "License": "GPLv3+",
+        "Name": "SolarShift Live",
+        "Version": "1.0",
+        "Website": "https://github.com/small2cats/solarshift-live"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell"
+}

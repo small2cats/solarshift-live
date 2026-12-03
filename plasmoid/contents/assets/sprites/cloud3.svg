@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 150" width="450" height="150">
+  <defs>
+    <linearGradient id="cGrad3" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#cddfe9" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+  <path d="M 50,120 
+           C 15,120 10,90 40,75 
+           C 50,45 100,40 130,55 
+           C 165,25 240,20 275,45 
+           C 320,25 380,45 395,75 
+           C 435,80 440,115 410,125 
+           Z" fill="url(#cGrad3)" />
+</svg>

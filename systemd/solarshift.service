@@ -1,0 +1,10 @@
+[Unit]
+Description=SolarShift Seasonal Dynamic Wallpaper & Day/Night Sync
+After=plasma-workspace.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/seasonal-dynamic-wallpaper sync
+
+[Install]
+WantedBy=default.target

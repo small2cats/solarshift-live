@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="enableWater" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="enableBirds" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="enableClouds" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="enableSmoke" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="enableWeatherSync" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="birdFrequency" type="Int">
+      <default>90</default>
+    </entry>
+    <entry name="waterStrength" type="Double">
+      <default>1.0</default>
+    </entry>
+    <entry name="seasonOverride" type="String">
+      <default>auto</default>
+    </entry>
+    <entry name="timeOverride" type="String">
+      <default>auto</default>
+    </entry>
+    <entry name="weatherLatitude" type="Double">
+      <default>51.51</default>
+    </entry>
+    <entry name="weatherLongitude" type="Double">
+      <default>-0.13</default>
+    </entry>
+  </group>
+</kcfg>

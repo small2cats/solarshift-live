@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""
+Seasonal Dynamic Wallpaper & Day/Night Theme Daemon for KDE Plasma 6
+Automates 4-Seasons (Spring, Summer, Autumn, Winter) x 24-Hour Solar Time of Day,
+seamlessly synchronizing desktop wallpaper, color scheme, and window decorations.
+"""
+
+import os
+import sys
+import json
+import time
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+BASE_DIR = Path.home() / ".local/share/wallpapers/SolarShift/images"
+CONFIG_DIR = Path.home() / ".config/solarshift"
+CONFIG_FILE = CONFIG_DIR / "config.json"
+STATE_FILE = CONFIG_DIR / "state.json"
+
+DEFAULT_CONFIG = {
+    "wallpaper_mode": "live",        # "live" (solarshift-live) or "static"
+    "season_mode": "meteorological",  # "meteorological" or "astronomical"
+    "season_override": "auto",       # "auto", "spring", "summer", "autumn", "winter"
+    "time_override": "auto",         # "auto", or specific slot name
+    "sync_theme": True,              # Sync WhiteSur light/dark mode
+    "icon_theme_dark": "breeze-dark",
+    "icon_theme_light": "breeze",
+    "time_slots": {
+        "dawn": "05:30",
+        "morning": "07:30",
+        "midday": "11:30",
+        "afternoon": "14:00",
+        "golden_hour": "17:00",
+        "dusk": "18:30",
+        "twilight": "19:45",
+        "night": "21:00"
+    }
+}
+
+# Slots that map to Light Mode vs Dark Mode
+DAY_SLOTS = {"morning", "midday", "afternoon"}
+NIGHT_SLOTS = {"dawn", "golden_hour", "dusk", "twilight", "night"}
+
+def load_config():
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if CONFIG_FILE.exists():
+        try:
+            with open(CONFIG_FILE, "r") as f:
+                cfg = json.load(f)
+                return {**DEFAULT_CONFIG, **cfg}
+        except Exception:
+            pass
+    save_config(DEFAULT_CONFIG)
+    return DEFAULT_CONFIG
+
+def save_config(cfg):
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    with open(CONFIG_FILE, "w") as f:
+        json.dump(cfg, f, indent=2)
+
+def load_state():
+    if STATE_FILE.exists():
+        try:
+            with open(STATE_FILE, "r") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def save_state(state):
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    with open(STATE_FILE, "w") as f:
+        json.dump(state, f, indent=2)
+
+def get_current_season(cfg):
+    override = cfg.get("season_override", "auto").lower()
+    if override in ("spring", "summer", "autumn", "winter"):
+        return override
+
+    now = datetime.now()
+    month = now.month
+    day = now.day
+
+    mode = cfg.get("season_mode", "meteorological")
+    if mode == "astronomical":
+        if (month == 3 and day >= 20) or (month in (4, 5)) or (month == 6 and day < 21):
+            return "spring"
+        elif (month == 6 and day >= 21) or (month in (7, 8)) or (month == 9 and day < 22):
+            return "summer"
+        elif (month == 9 and day >= 22) or (month in (10, 11)) or (month == 12 and day < 21):
+            return "autumn"
+        else:
+            return "winter"
+    else:
+        # Meteorological
+        if month in (3, 4, 5):
+            return "spring"
+        elif month in (6, 7, 8):
+            return "summer"
+        elif month in (9, 10, 11):
+            return "autumn"
+        else:
+            return "winter"
+
+def get_current_slot(cfg):
+    override = cfg.get("time_override", "auto").lower()
+    valid_slots = ["dawn", "morning", "midday", "afternoon", "golden_hour", "dusk", "twilight", "night"]
+    if override in valid_slots:
+        return override
+
+    now = datetime.now()
+    cur_time = now.strftime("%H:%M")
+
+    # Time slots sorted chronologically
+    slots = cfg.get("time_slots", DEFAULT_CONFIG["time_slots"])
+    sorted_slots = sorted(slots.items(), key=lambda x: x[1])
+
+    # Find the current slot
+    active_slot = "night"
+    for slot_name, slot_time in sorted_slots:
+        if cur_time >= slot_time:
+            active_slot = slot_name
+        else:
+            break
+
+    return active_slot
+
+def apply_wallpaper(image_path):
+    cmd = ["plasma-apply-wallpaperimage", str(image_path)]
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception as e:
+        print(f"Error setting wallpaper: {e}", file=sys.stderr)
+        return False
+
+def get_active_wallpaper_plugin():
+    script = "var p = ''; if (desktops().length > 0) { p = desktops()[0].wallpaperPlugin; } print(p);"
+    try:
+        res = subprocess.run(
+            ["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script],
+            capture_output=True, text=True, check=True
+        )
+        return res.stdout.strip()
+    except Exception:
+        return ""
+
+def resolve_slot_image(season: str, slot: str) -> Path | None:
+    for ext in (".png", ".webp", ".jpg"):
+        cand = BASE_DIR / season / f"{slot}{ext}"
+        if cand.exists():
+            return cand
+    return None
+
+
+def set_wallpaper_mode(mode):
+    if mode == "live":
+        script = """
+        for (var i = 0; i < desktops().length; i++) {
+            var d = desktops()[i];
+            d.wallpaperPlugin = 'solarshift-live';
+            d.currentConfigGroup = Array('Wallpaper', 'solarshift-live', 'General');
+        }
+        """
+        try:
+            subprocess.run(
+                ["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            return True
+        except Exception as e:
+            print(f"Error activating live wallpaper: {e}", file=sys.stderr)
+            return False
+    else:
+        cfg = load_config()
+        season = get_current_season(cfg)
+        slot = get_current_slot(cfg)
+        img = resolve_slot_image(season, slot)
+        return apply_wallpaper(img) if img else False
+
+def sync_live_overrides(season_override, time_override):
+    try:
+        js = (
+            f"for (var i = 0; i < desktops().length; i++) {{"
+            f"  var d = desktops()[i];"
+            f"  if (d.wallpaperPlugin === 'solarshift-live') {{"
+            f"    d.currentConfigGroup = Array('Wallpaper', 'solarshift-live', 'General');"
+            f"    d.writeConfig('seasonOverride', {json.dumps(season_override)});"
+            f"    d.writeConfig('timeOverride', {json.dumps(time_override)});"
+            f"  }}"
+            f"}}"
+        )
+        subprocess.run(
+            ["qdbus6", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", js],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+    except Exception:
+        pass
+
+def apply_theme_mode(is_dark):
+    cfg = load_config()
+    color_scheme = "WhiteSurDark" if is_dark else "WhiteSur"
+    desktop_theme = "WhiteSur-dark" if is_dark else "WhiteSur"
+    window_theme = "__aurorae__svg__WhiteSur-dark" if is_dark else "__aurorae__svg__WhiteSur"
+    icon_theme = cfg.get("icon_theme_dark", "breeze-dark") if is_dark else cfg.get("icon_theme_light", "breeze")
+
+    try:
+        subprocess.run(["plasma-apply-colorscheme", color_scheme], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["plasma-apply-desktoptheme", desktop_theme], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["kwriteconfig6", "--file", "kwinrc", "--group", "org.kde.kdecoration2", "--key", "theme", window_theme], check=True)
+        subprocess.run(["kwriteconfig6", "--file", "kdeglobals", "--group", "Icons", "--key", "Theme", icon_theme], check=True)
+        # Apply icon theme using plasma-changeicons if available to notify running apps & sync GTK
+        if os.path.exists("/usr/lib/plasma-changeicons"):
+            env = os.environ.copy()
+            if "WAYLAND_DISPLAY" not in env and "DISPLAY" not in env:
+                env["WAYLAND_DISPLAY"] = "wayland-1"
+            if "XDG_RUNTIME_DIR" not in env:
+                env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+            subprocess.run(["/usr/lib/plasma-changeicons", icon_theme], env=env, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["qdbus6", "org.kde.KWin", "/KWin", "reconfigure"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        print(f"Error applying theme mode: {e}", file=sys.stderr)
+
+def sync_desktop(force=False):
+    cfg = load_config()
+    state = load_state()
+
+    mode = cfg.get("wallpaper_mode", "live").lower()
+    season = get_current_season(cfg)
+    slot = get_current_slot(cfg)
+    season_override = cfg.get("season_override", "auto")
+    time_override = cfg.get("time_override", "auto")
+
+    image_path = resolve_slot_image(season, slot)
+    if not image_path:
+        print(f"Wallpaper not found for {season}/{slot} in {BASE_DIR}", file=sys.stderr)
+        return False
+
+    is_dark = slot in NIGHT_SLOTS
+
+    last_image = state.get("current_image")
+    last_is_dark = state.get("is_dark")
+
+    updated = False
+
+    if mode == "live":
+        current_plugin = get_active_wallpaper_plugin()
+        if current_plugin != "solarshift-live" or force:
+            set_wallpaper_mode("live")
+            sync_live_overrides(season_override, time_override)
+            state["current_image"] = str(image_path)
+            state["current_season"] = season
+            state["current_slot"] = slot
+            updated = True
+    else:
+        if force or last_image != str(image_path):
+            success = apply_wallpaper(image_path)
+            if success:
+                state["current_image"] = str(image_path)
+                state["current_season"] = season
+                state["current_slot"] = slot
+                updated = True
+
+    if cfg.get("sync_theme", True) and (force or last_is_dark != is_dark):
+        apply_theme_mode(is_dark)
+        state["is_dark"] = is_dark
+        updated = True
+
+    state["wallpaper_mode"] = mode
+    state["last_sync"] = datetime.now().isoformat()
+    save_state(state)
+
+    if updated or force:
+        theme_str = "Dark Mode 🌙" if is_dark else "Light Mode ☀️"
+        mode_str = "SolarShift Live (Flowing water, birds, clouds)" if mode == "live" else "Static Image"
+        print(f"Synced: Mode [{mode_str}], Season [{season.capitalize()}], Slot [{slot}], Theme [{theme_str}]")
+
+    return True
+
+def cli():
+    prog = Path(sys.argv[0]).name.lower()
+    cfg = load_config()
+
+    if prog == "rice-status" or (len(sys.argv) > 1 and sys.argv[1].lower() == "status"):
+        state = load_state()
+        wp_mode = cfg.get("wallpaper_mode", "live")
+        mode_desc = "SolarShift Live (Flowing water, birds, clouds)" if wp_mode == "live" else "Static Image"
+        print("=== SolarShift Dynamic Desktop Status ===")
+        print(f"Wallpaper Engine:{mode_desc}")
+        print(f"Active Season:   {state.get('current_season', 'unknown').capitalize()} (Override: {cfg.get('season_override', 'auto')})")
+        print(f"Time Slot:       {state.get('current_slot', 'unknown')} (Override: {cfg.get('time_override', 'auto')})")
+        print(f"Theme Mode:      {'Dark Mode 🌙' if state.get('is_dark') else 'Light Mode ☀️'}")
+        print(f"Wallpaper:       {state.get('current_image', 'none')}")
+        print(f"Last Sync:       {state.get('last_sync', 'never')}")
+        sys.exit(0)
+
+    if prog == "set-season" and len(sys.argv) > 1:
+        val = sys.argv[1].lower()
+        if val in ("spring", "summer", "autumn", "winter", "auto"):
+            cfg["season_override"] = val
+            save_config(cfg)
+            sync_desktop(force=True)
+        else:
+            print(f"Invalid season '{val}'. Choose from: spring, summer, autumn, winter, auto.")
+        sys.exit(0)
+
+    if prog == "set-slot" and len(sys.argv) > 1:
+        val = sys.argv[1].lower()
+        valid = ("dawn", "morning", "midday", "afternoon", "golden_hour", "dusk", "twilight", "night", "auto")
+        if val in valid:
+            cfg["time_override"] = val
+            save_config(cfg)
+            sync_desktop(force=True)
+        else:
+            print(f"Invalid slot '{val}'. Choose from: {', '.join(valid)}.")
+        sys.exit(0)
+
+    if len(sys.argv) > 1:
+        arg = sys.argv[1].lower()
+
+        if arg in ("--help", "-h", "help"):
+            print("Usage: seasonal-dynamic-wallpaper [command]")
+            print("\nCommands:")
+            print("  sync                  Sync wallpaper & theme based on current time and season")
+            print("  status                Print current wallpaper and theme status")
+            print("  mode <live|static>    Switch between SolarShift Live animated wallpaper and static image")
+            print("  season <name|auto>    Set or reset season (spring, summer, autumn, winter, auto)")
+            print("  slot <name|auto>      Set or reset time slot (dawn, morning, midday, afternoon, golden_hour, dusk, twilight, night, auto)")
+            print("  preview <season> <slot> Preview a specific season and time of day")
+            sys.exit(0)
+
+        elif arg == "mode" and len(sys.argv) > 2:
+            val = sys.argv[2].lower()
+            if val in ("live", "static"):
+                cfg["wallpaper_mode"] = val
+                save_config(cfg)
+                set_wallpaper_mode(val)
+                sync_desktop(force=True)
+                print(f"Switched Wallpaper Engine mode to: {val.capitalize()}")
+            else:
+                print(f"Invalid mode '{val}'. Choose 'live' or 'static'.")
+            sys.exit(0)
+
+        elif arg == "season" and len(sys.argv) > 2:
+            val = sys.argv[2].lower()
+            if val in ("spring", "summer", "autumn", "winter", "auto"):
+                cfg["season_override"] = val
+                save_config(cfg)
+                sync_desktop(force=True)
+            else:
+                print(f"Invalid season '{val}'. Choose from: spring, summer, autumn, winter, auto.")
+            sys.exit(0)
+
+        elif arg == "slot" and len(sys.argv) > 2:
+            val = sys.argv[2].lower()
+            valid = ("dawn", "morning", "midday", "afternoon", "golden_hour", "dusk", "twilight", "night", "auto")
+            if val in valid:
+                cfg["time_override"] = val
+                save_config(cfg)
+                sync_desktop(force=True)
+            else:
+                print(f"Invalid slot '{val}'. Choose from: {', '.join(valid)}.")
+            sys.exit(0)
+
+        elif arg == "preview" and len(sys.argv) > 3:
+            season = sys.argv[2].lower()
+            slot = sys.argv[3].lower()
+            img = resolve_slot_image(season, slot)
+            if img:
+                apply_wallpaper(img)
+                apply_theme_mode(slot in NIGHT_SLOTS)
+                print(f"Previewing: {season.capitalize()} - {slot}")
+            else:
+                print(f"Image not found for {season} {slot}")
+            sys.exit(0)
+
+        elif arg == "sync":
+            sync_desktop(force=True)
+            sys.exit(0)
+
+    sync_desktop()
+
+if __name__ == "__main__":
+    cli()
